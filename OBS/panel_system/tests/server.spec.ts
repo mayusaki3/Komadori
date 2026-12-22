@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const hoisted = vi.hoisted(() => {
   return {
     initializeSpy: vi.fn(),
-    handleButtonClickSpy: vi.fn(),
+    handleMessageSpy: vi.fn(),
 
     // ws server instances
     wssInstances: [] as any[],
@@ -49,36 +49,30 @@ vi.mock("ws", () => {
 });
 
 /**
- * ../control-core.js を差し替え
- * ※ server.ts 側が `../control-core.js` から複数の named export を import しているため、
- *   それらを「全部」export する（型だけでも import が value なら実体が必要）。
+ * ControlCoreをモックに置き換え、初期化とメッセージ転送を検証する。
  */
 vi.mock("../src/control-core.js", () => {
   class ControlCore {
+    /** @param opts ControlCoreの構成情報 */
     constructor(opts: any) {
       hoisted.lastCoreOptions = opts;
     }
 
+    /** 初期化処理の呼び出しを記録する。 */
     initialize() {
       hoisted.initializeSpy();
     }
 
-    async handleButtonClick(msg: any) {
-      hoisted.handleButtonClickSpy(msg);
+    /**
+     * サーバーから転送されたメッセージを記録する。
+     * @param msg サーバーが解析した受信メッセージ
+     */
+    async handleMessage(msg: any) {
+      hoisted.handleMessageSpy(msg);
     }
   }
 
-  // server.ts が import している named export を揃える（未使用でも必要）
-  return {
-    ControlCore,
-
-    // 以降は server.ts 側の named import を満たすためのダミー
-    ControlCoreOptions: {},
-    ClientBroadcaster: {},
-    ObsController: {},
-    HttpClient: {},
-    ButtonClickMessage: {},
-  };
+  return { ControlCore };
 });
 
 class FakeWsClient {
@@ -113,7 +107,7 @@ describe("Server bootstrap (tests/server.spec.ts)", () => {
   beforeEach(async () => {
     // spy リセット
     hoisted.initializeSpy.mockClear();
-    hoisted.handleButtonClickSpy.mockClear();
+    hoisted.handleMessageSpy.mockClear();
     hoisted.lastCoreOptions = undefined;
 
     // ws instances リセット（FakeWebSocketServer.instances は vi.mock 側の static なので、import 後に参照する）
@@ -131,7 +125,7 @@ describe("Server bootstrap (tests/server.spec.ts)", () => {
     vi.restoreAllMocks();
   });
 
-  it("PORT=7345 で WebSocketServer を生成し、ControlCore.initialize を呼ぶ", async () => {
+  it("SV-001: PORT=7345 で WebSocketServer を生成し、ControlCore.initialize を呼ぶ", async () => {
     await import("../src/server/main");
 
     // WebSocketServer が 1 回生成されていること
@@ -142,27 +136,38 @@ describe("Server bootstrap (tests/server.spec.ts)", () => {
     expect(hoisted.initializeSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("受信 msg.type===button.click の場合のみ core.handleButtonClick を呼ぶ", async () => {
+  /**
+   * 正常なJSONをメッセージ種別に関係なくControlCoreへ転送することを検証する。
+   */
+  it("SV-002: 正常なJSONメッセージをControlCoreへ転送する", async () => {
     await import("../src/server/main");
 
     const wss = hoisted.wssInstances[0];
     const ws = new FakeWsClient();
 
-    // 接続
+    // WebSocketクライアントを接続する。
     wss.emitConnection(ws);
 
-    // button.click -> forward
-    await ws.emitMessage(
-      JSON.stringify({ type: "button.click", payload: { page: "main", x: 1, y: 2 } }),
-    );
-    expect(hoisted.handleButtonClickSpy).toHaveBeenCalledTimes(1);
+    // ボタンクリックメッセージの転送を検証する。
+    const buttonClickMessage = {
+      type: "button.click",
+      payload: { page: "main", x: 1, y: 2 },
+    };
+    await ws.emitMessage(JSON.stringify(buttonClickMessage));
+    expect(hoisted.handleMessageSpy).toHaveBeenCalledTimes(1);
+    expect(hoisted.handleMessageSpy).toHaveBeenNthCalledWith(1, buttonClickMessage);
 
-    // button.click 以外 -> 無視
-    await ws.emitMessage(JSON.stringify({ type: "page.switch", payload: { page: "util" } }));
-    expect(hoisted.handleButtonClickSpy).toHaveBeenCalledTimes(1);
+    // ページ切り替えメッセージの転送を検証する。
+    const pageSwitchMessage = {
+      type: "page.switch",
+      payload: { page: "util" },
+    };
+    await ws.emitMessage(JSON.stringify(pageSwitchMessage));
+    expect(hoisted.handleMessageSpy).toHaveBeenCalledTimes(2);
+    expect(hoisted.handleMessageSpy).toHaveBeenNthCalledWith(2, pageSwitchMessage);
   });
 
-  it("不正 JSON は warn して落ちない", async () => {
+  it("SV-003: 不正 JSON は warn して落ちない", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     await import("../src/server/main");
@@ -175,6 +180,6 @@ describe("Server bootstrap (tests/server.spec.ts)", () => {
     await ws.emitMessage("{broken json");
 
     expect(warnSpy).toHaveBeenCalled();
-    expect(hoisted.handleButtonClickSpy).toHaveBeenCalledTimes(0);
+    expect(hoisted.handleMessageSpy).toHaveBeenCalledTimes(0);
   });
 });
