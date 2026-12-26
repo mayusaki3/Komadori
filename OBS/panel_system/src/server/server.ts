@@ -125,19 +125,33 @@ export function createPanelServer(opts: PanelServerOptions = {}): PanelServerHan
     console.log(`[panel_system] WebSocket server listening on ws://127.0.0.1:${port}`);
   };
 
+  /**
+   * 新規接続の受付を停止し、全クライアントの切断後に停止を完了する。
+   * @returns WebSocketServer の停止完了を表す Promise
+   */
   const stop = async () => {
-    // ws close はコールバック型なので Promise 化
-    await new Promise<void>((resolve) => {
+    // 停止を開始するが、既存クライアントの切断完了前には待機しない。
+    const serverClosed = new Promise<void>((resolve) => {
       wss.close(() => resolve());
     });
 
-    for (const ws of clients) {
+    // HTTP サーバーの停止通知と WebSocket の close イベントは順序が異なる
+    // 場合があるため、各クライアントの切断完了も明示的に待機する。
+    const clientsClosed = [...clients].map((ws) => new Promise<void>((resolve) => {
+      if (ws.readyState === WebSocket.CLOSED) {
+        resolve();
+        return;
+      }
+
+      ws.once("close", () => resolve());
       try {
         ws.close();
       } catch {
-        // ignore
+        // 1 クライアントの切断要求が失敗しても他の切断要求は継続する。
       }
-    }
+    }));
+
+    await Promise.all([serverClosed, ...clientsClosed]);
     clients.clear();
   };
 

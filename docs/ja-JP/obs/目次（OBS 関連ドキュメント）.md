@@ -35,6 +35,8 @@
 - [Dock UI 単体テストケース定義](tests/panel_system/02_test_cases_dock.md)
 - [Stream Deck プラグイン 単体テストケース定義](tests/panel_system/03_test_cases_sd_plugin.md)
 
+- [Server 結合テストケース定義](tests/panel_system/04_test_cases_server_integration.md)
+
 ## 3. 更新ルール
 
 - 実装変更時は、対応する仕様・テストドキュメントを同一ブランチで更新する。

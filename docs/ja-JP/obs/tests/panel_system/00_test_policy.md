@@ -41,7 +41,7 @@
 
 ## 1. テストレイヤ
 
-OBS パネルシステムは次の 3 レイヤに分けてテストする。
+OBS パネルシステムは次の 4 レイヤに分けてテストする。
 
 ### 1.1 Control Core（コア制御ロジック）
 - JSON パース／バリデーション  
@@ -70,6 +70,12 @@ OBS パネルシステムは次の 3 レイヤに分けてテストする。
 → テストID体系：  
 **OBS-PANEL-StreamDeck-TC-001〜（外部仕様テスト・変更禁止）**  
 **OBS-PANEL-StreamDeck-TC-Impl_001〜（実装依存テスト・変更可）**
+
+### 1.4 WebSocket Server
+- `src/server/server.ts` の起動、メッセージ転送、クライアント管理、停止処理。
+- 単体テストでは WebSocket と ControlCore をモック化し、カバレッジ 100% を品質ゲートとする。
+- 結合テストでは実 WebSocket による停止処理を確認する。テスト ID は SV-IT-001〜とする。
+- [Server 結合テストケース定義](04_test_cases_server_integration.md)
 
 ---
 
