@@ -38,12 +38,22 @@ pnpm -C OBS/panel_system test:coverage
 - coverage/ ディレクトリに HTML レポートを出力する。
 - 対象は OBS/panel_system/src/**/*.ts。
 
+### 3.3 TypeScript ビルド確認
+
+```shell
+pnpm -C OBS/panel_system build
+```
+
+- Vitest のテスト成功とは別に、アプリケーションの TypeScript コンパイルが成功することを確認する。
+- ビルド対象は tsconfig.json に従う。テストコードの型検査とは区別する。
+
 ## 4. 運用ルール
 
 - 新機能追加時
   - 対応する TestID を docs/ja-JP/obs/tests/panel_system/ 内に追記する。
   - OBS/panel_system/tests/ 配下にテストコードを追加する。
   - `pnpm -C OBS/panel_system test:coverage` を実行し、エラーなしであることを確認してからマージする。
+- 実装変更時は、カバレッジ確認に加えてビルド成功を確認してからマージする。
 - Control Core の I/F 変更時
   - 本手順書および関連仕様書も同一ブランチで更新する。
 

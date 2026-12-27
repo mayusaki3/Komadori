@@ -2875,4 +2875,79 @@ describe("Control-Core (OBS-PANEL-ControlCore-TC-001〜033 / TC-Impl_xxx)", () =
     expect(update.buttons).toContainEqual({ x: 5, y: 5, label: "" });
   });
 
+
+  it("OBS-PANEL-ControlCore-TC-Impl_056: 座標の欠落時は HTTP を実行せず NO_BUTTON を返す", async () => {
+    const { obs, http, broadcaster, sent } = createMocks();
+    const core = new ControlCore({
+      obs,
+      http,
+      broadcaster,
+      config: {
+        version: 1,
+        pages: {
+          main: {
+            buttons: [
+              { x: 2, y: 3, label: "GET", action: { type: "http.get", url: "https://example.test/get" } },
+              { x: 3, y: 2, label: "POST", action: { type: "http.post", url: "https://example.test/post" } },
+            ],
+          },
+        },
+      },
+    });
+    core.initialize();
+
+    // x、y の一方または両方が欠落した入力でも処理対象を確定してはならない。
+    for (const payload of [{ page: "main", y: 3 }, { page: "main", x: 3 }, { page: "main" }]) {
+      sent.length = 0;
+      await core.handleMessage({ type: "button.click", payload });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ type: "error", payload: { code: "NO_BUTTON" } });
+      expect(http.get).not.toHaveBeenCalled();
+      expect(http.post).not.toHaveBeenCalled();
+    }
+  });
+
+  it("OBS-PANEL-ControlCore-TC-Impl_057: HTTP POST の表示更新は選択ボタンの座標に限定される", async () => {
+    const { obs, http, broadcaster, sent } = createMocks();
+    const url = "https://example.test/post";
+    const body = { requested: true };
+    http.post.mockResolvedValue({ data: { result: "UPDATED" } });
+    const core = new ControlCore({
+      obs,
+      http,
+      broadcaster,
+      config: {
+        version: 1,
+        pages: {
+          main: {
+            buttons: [
+              { x: 2, y: 3, label: "ORIGINAL", action: { type: "http.post", url, body, displayKey: "result" } },
+              { x: 3, y: 2, label: "NEIGHBOR", action: { type: "http.get", url: "https://example.test/get" } },
+            ],
+          },
+        },
+      },
+    });
+    core.initialize();
+    sent.length = 0;
+
+    await core.handleMessage({ type: "button.click", payload: { page: "main", x: 2, y: 3 } });
+
+    // 選択された座標だけにレスポンスを反映し、別のボタンは変更しない。
+    expect(http.post).toHaveBeenCalledTimes(1);
+    expect(http.post).toHaveBeenCalledWith(url, body);
+    expect(http.get).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      type: "page.update",
+      payload: {
+        currentPage: "main",
+        buttons: expect.arrayContaining([
+          { x: 2, y: 3, label: "UPDATED" },
+          { x: 3, y: 2, label: "NEIGHBOR" },
+        ]),
+      },
+    });
+  });
+
 });

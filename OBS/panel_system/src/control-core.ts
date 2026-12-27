@@ -24,7 +24,7 @@ export type RawButtonConfig = {
   x: number;
   y: number;
   label?: string;
-  action?: any; // ボタンアクション（単体 or 配列）
+  action?: unknown; // ボタンアクション（単体 or 配列、内容は未検証）
   image?: string;
 };
 
@@ -45,7 +45,8 @@ export type Button = {
   x: number;
   y: number;
   label: string;
-  action: ButtonAction;
+  // アクションの内容は実行時に判定する。
+  action: unknown;
   /**
    * オプションのボタン画像。
    * main ページなどのコンフィグで固定画像を指定する用途。
@@ -515,10 +516,10 @@ export class ControlCore {
 
         // HTTP: get / post（ボタン経由で displayKey 反映あり）
         case "http.get":
-          await this.execHttpAndReflectLabel("get", a, x, y);
+          await this.execHttpAndReflectLabel("get", a, btn.x, btn.y);
           break;
         case "http.post":
-          await this.execHttpAndReflectLabel("post", a, x, y);
+          await this.execHttpAndReflectLabel("post", a, btn.x, btn.y);
           break;
 
         default:
