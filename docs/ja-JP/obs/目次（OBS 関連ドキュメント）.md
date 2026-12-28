@@ -35,6 +35,7 @@
 - [Dock UI 単体テストケース定義](tests/panel_system/02_test_cases_dock.md)
 - [Stream Deck プラグイン 単体テストケース定義](tests/panel_system/03_test_cases_sd_plugin.md)
 
+- [Server 単体テストケース定義](tests/panel_system/05_test_cases_server_unit.md)
 - [Server 結合テストケース定義](tests/panel_system/04_test_cases_server_integration.md)
 
 ## 3. 更新ルール
