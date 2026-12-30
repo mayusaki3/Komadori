@@ -133,12 +133,8 @@ export class ControlCore {
     this.obs = opts.obs ?? {};
     this.http = opts.http ?? {};
     this.broadcaster = opts.broadcaster;
-    this.logger = opts.logger ?? {
-      debug: () => {},
-      info: () => {},
-      warn: () => {},
-      error: () => {},
-    };
+    // ロガー未指定時はログ出力を行わない。
+    this.logger = opts.logger ?? {};
     this.configPath = opts.configPath;
     this.config = opts.config;
   }

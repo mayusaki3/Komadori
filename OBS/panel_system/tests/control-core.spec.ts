@@ -2950,4 +2950,113 @@ describe("Control-Core (OBS-PANEL-ControlCore-TC-001〜033 / TC-Impl_xxx)", () =
     });
   });
 
+  it("OBS-PANEL-ControlCore-TC-Impl_058: ロガー未指定または error 未実装でも送信例外を吸収し後続送信を継続する", () => {
+    const error = new Error("send failed");
+    const loggerError = vi.fn();
+    const injectedLogger = { error: loggerError };
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      // ロガーの有無にかかわらず送信処理の結果は同じであること。
+      for (const logger of [undefined, {}, injectedLogger]) {
+        loggerError.mockClear();
+        const send = vi.fn<(type: string, payload: unknown) => void>();
+        const core = new ControlCore({
+          obs: {},
+          http: {},
+          broadcaster: { send },
+          logger,
+          config: {
+            version: 1,
+            pages: {
+              main: {
+                buttons: [{ x: 0, y: 0, label: "A", action: { type: "obs.setScene", scene: "Scene A" } }],
+              },
+            },
+          },
+        });
+        core.initialize();
+        send.mockClear();
+        send.mockImplementationOnce(() => { throw error; });
+
+        expect(() => core.pushPageUpdate()).not.toThrow();
+        expect(() => core.pushPageUpdate()).not.toThrow();
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(send).toHaveBeenLastCalledWith("page.update", {
+          currentPage: "main",
+          buttons: [{ x: 0, y: 0, label: "A" }],
+        });
+        if (logger === injectedLogger) {
+          expect(loggerError).toHaveBeenCalledTimes(1);
+          expect(loggerError).toHaveBeenCalledWith("emit failed", error);
+        } else {
+          expect(loggerError).not.toHaveBeenCalled();
+        }
+      }
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it("OBS-PANEL-ControlCore-TC-Impl_059: ロガー未指定または error 未実装でも操作例外の通知と後続操作を維持する", async () => {
+    const error = new Error("OBS operation failed");
+    const loggerError = vi.fn();
+    const injectedLogger = { error: loggerError };
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      // 初回の OBS 操作のみ失敗させ、エラー通知と次回の正常操作を検証する。
+      for (const logger of [undefined, {}, injectedLogger]) {
+        loggerError.mockClear();
+        const setScene = vi.fn<(scene: string) => Promise<void>>()
+          .mockRejectedValueOnce(error)
+          .mockResolvedValue(undefined);
+        const send = vi.fn<(type: string, payload: unknown) => void>();
+        const core = new ControlCore({
+          obs: { setScene },
+          http: {},
+          broadcaster: { send },
+          logger,
+          config: {
+            version: 1,
+            pages: {
+              main: {
+                buttons: [{ x: 0, y: 0, label: "A", action: { type: "obs.setScene", scene: "Scene A" } }],
+              },
+            },
+          },
+        });
+        core.initialize();
+        send.mockClear();
+        const click = { type: "button.click", payload: { page: "main", x: 0, y: 0 } };
+
+        await expect(core.handleMessage(click)).resolves.toBeUndefined();
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(send).toHaveBeenCalledWith("error", {
+          code: "UNEXPECTED_ERROR",
+          message: error.message,
+        });
+        await expect(core.handleMessage(click)).resolves.toBeUndefined();
+        expect(setScene).toHaveBeenCalledTimes(2);
+        expect(setScene).toHaveBeenNthCalledWith(1, "Scene A");
+        expect(setScene).toHaveBeenNthCalledWith(2, "Scene A");
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(send).toHaveBeenLastCalledWith("page.update", {
+          currentPage: "main",
+          buttons: [{ x: 0, y: 0, label: "A" }],
+        });
+        if (logger === injectedLogger) {
+          expect(loggerError).toHaveBeenCalledTimes(1);
+          expect(loggerError).toHaveBeenCalledWith("handleMessage failed", error);
+        } else {
+          expect(loggerError).not.toHaveBeenCalled();
+        }
+      }
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
 });

@@ -122,7 +122,7 @@ Control Core に対する **OBS-PANEL-ControlCore-TC-Impl_001〜** は
 ## 3. カバレッジ要件
 
 ### 3.1 Control Core
-- **行（Stmt）／分岐（Branch）ともに 100% 必須**
+- **Statements / Branches / Functions / Lines の全指標 100% 必須**
 - カバレッジ達成のため TC-Impl_001 以降を柔軟に構成してよい
 - **カバレッジ目的のテスト弱体化は禁止**
 
