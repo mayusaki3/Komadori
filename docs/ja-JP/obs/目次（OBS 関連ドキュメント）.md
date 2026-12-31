@@ -37,6 +37,7 @@
 
 - [Server 単体テストケース定義](tests/panel_system/05_test_cases_server_unit.md)
 - [Server 結合テストケース定義](tests/panel_system/04_test_cases_server_integration.md)
+- [パネルシステム 基準版検証結果](tests/panel_system/06_test_results_baseline.md)
 
 ## 3. 更新ルール
 

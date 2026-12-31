@@ -68,7 +68,7 @@ pnpm -C OBS/panel_system build
 pnpm -C OBS/panel_system test:coverage
 ```
 
-既存テストおよび SV-IT-001〜004 を含め全件が成功すること、既存モジュールのカバレッジが低下しないことを確認する。Control Core の Functions の残課題は別工程で対応する。
+既存テストおよび SV-IT-001〜004 を含め全件が成功すること、既存モジュールのカバレッジが低下しないことを確認する。Control Core の Functions の残課題は解消済みである。[パネルシステム 基準版検証結果](06_test_results_baseline.md) を参照する。
 
 ---
 [目次](../../../目次.md) > [OBS 関連ドキュメント インデックス](../../目次（OBS%20関連ドキュメント）.md) > [パネルシステムの単体テスト・結合テスト方針とケース定義](00_test_policy.md) > Server 単体テストケース定義
