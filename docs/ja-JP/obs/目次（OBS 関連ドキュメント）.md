@@ -24,6 +24,7 @@
 詳細:
 - [パネルシステム概要](panel_system/00_パネルシステム概要.md)
 - [パネルシステム機能仕様](panel_system/01_パネルシステム機能仕様.md)
+- [OBS 実連携 第1工程 要件定義](panel_system/06_obs_connection_requirements.md)
 - [panel.json 仕様](panel_system/02_panel_json仕様.md)
 - [実装コンポーネント仕様（要約）](panel_system/03_実装コンポーネント仕様.md)
 
