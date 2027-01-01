@@ -4,7 +4,7 @@
 
 ## 1. 目的・適用範囲
 
-[OBS 実連携 第1工程 要件定義](06_obs_connection_requirements.md) に基づく設計。本書の確定範囲はコンポーネント構成と責務分離である。実装済みを意味しない。参照基準は [82d9b47b0b6077e8a3a1f48dd5fc8f401cc2cd60](https://github.com/mayusaki3/Komadori/commit/82d9b47b0b6077e8a3a1f48dd5fc8f401cc2cd60) とする。
+[OBS 実連携 第1工程 要件定義](06_obs_connection_requirements.md) に基づく設計。本書の確定範囲はコンポーネント構成、責務分離、接続状態のステートマシンおよび異常種別による再接続方針である。実装済みを意味しない。参照基準は [82d9b47b0b6077e8a3a1f48dd5fc8f401cc2cd60](https://github.com/mayusaki3/Komadori/commit/82d9b47b0b6077e8a3a1f48dd5fc8f401cc2cd60) とする。
 
 ## 2. コンポーネント構成（確定）
 
@@ -81,15 +81,98 @@ OBS/panel_system/src/
 - main.ts の起動エントリーポイントとしての扱いは現行方針に従う。
 - 単体テストに加え、結合テスト・実 OBS 連携検証を行う。テストケースは詳細設計確定後に定義する。
 
-## 7. 後続設計（未確定）
+## 7. 接続状態のステートマシン（確定）
 
-1. 接続状態のステートマシン。
-2. 接続先設定・認証情報管理。
-3. 再接続・タイムアウト制御。
-4. OBS WebSocket API と既存操作の対応付け。
-5. エラー処理・状態取得。
-6. Panel Server のアクセス制御。
-7. 終了処理。
+### 7.1 状態管理の分離
+
+| 管理対象 | 管理主体 |
+|---|---|
+| Panel System 稼働状態 | Panel System |
+| OBS 通信接続状態 | OBS Connection Manager |
+| OBS 配信・録画状態 | OBS Controller |
+
+OBS 通信接続状態の変化は Panel System の稼働状態を直接変更しない。OBS 非依存機能は継続する。
+
+### 7.2 接続状態
+
+| 状態 | 意味 | OBS 操作受付 |
+|---|---|---|
+| DISCONNECTED | 未接続・初期状態 | 不可 |
+| CONNECTING | 接続・認証処理中 | 不可 |
+| CONNECTED | 接続・認証完了 | 可能 |
+| RETRY_WAIT | 自動再接続待機中 | 不可 |
+| ERROR | 自動復旧対象外の接続異常 | 不可 |
+| STOPPING | 通信終了処理中 | 不可 |
+| STOPPED | 通信終了完了 | 不可 |
+
+CONNECTED においてもクライアントのアクセス制御は必要である。
+
+### 7.3 状態遷移
+
+~~~mermaid
+stateDiagram-v2
+    [*] --> DISCONNECTED
+    DISCONNECTED --> CONNECTING: 起動指示
+    CONNECTING --> CONNECTED: 接続・認証成功
+    CONNECTING --> RETRY_WAIT: 一時的失敗
+    CONNECTING --> ERROR: 自動復旧対象外
+    CONNECTED --> RETRY_WAIT: 通信断・OBS終了
+    CONNECTED --> ERROR: 自動復旧対象外
+    RETRY_WAIT --> CONNECTING: 再接続時期到達
+    ERROR --> CONNECTING: 明示的再試行
+    DISCONNECTED --> STOPPING: 終了指示
+    CONNECTING --> STOPPING: 終了指示
+    CONNECTED --> STOPPING: 終了指示
+    RETRY_WAIT --> STOPPING: 終了指示
+    ERROR --> STOPPING: 終了指示
+    STOPPING --> STOPPED: 通信解放完了
+~~~
+
+| 遷移 ID | 現在状態 | イベント | 遷移先 |
+|---|---|---|---|
+| OBS-ST-001 | DISCONNECTED | 起動指示 | CONNECTING |
+| OBS-ST-002 | CONNECTING | 接続・認証成功 | CONNECTED |
+| OBS-ST-003 | CONNECTING | OBS 未起動・一時的通信失敗 | RETRY_WAIT |
+| OBS-ST-004 | CONNECTING | 認証不正等の自動復旧対象外異常 | ERROR |
+| OBS-ST-005 | CONNECTED | 通信断・OBS 終了 | RETRY_WAIT |
+| OBS-ST-006 | CONNECTED | 自動復旧対象外異常 | ERROR |
+| OBS-ST-007 | RETRY_WAIT | 再接続時期到達 | CONNECTING |
+| OBS-ST-008 | ERROR | 明示的再試行指示 | CONNECTING |
+| OBS-ST-009 | DISCONNECTED / CONNECTING / CONNECTED / RETRY_WAIT / ERROR | 終了指示 | STOPPING |
+| OBS-ST-010 | STOPPING | 通信解放完了 | STOPPED |
+
+終了指示は再接続処理より優先する。終了中・終了完了後に過去の再接続予約や遅延イベントによって再接続しない。以前の接続に属する応答・イベントによって、現在の接続状態や OBS 配信・録画状態を変更しない。具体的なイベント識別方式、停止時の資源解放手順は後続設計で定義する。
+
+### 7.4 異常種別と再接続方針
+
+異常種別による自動・明示的再接続の分離（B 案）を採用する。
+
+| 異常 | 復旧方式 |
+|---|---|
+| OBS 未起動・一時的通信失敗・通信断 | RETRY_WAIT から自動再接続 |
+| 認証不正、設定不正等の自動復旧対象外異常 | ERROR に遷移し異常通知。原因対処後の明示的再試行を待つ。 |
+
+ERROR 中に自動再試行を繰り返さない。明示的再試行のために Panel System 自体を停止・再起動することは必須としない。操作失敗、結果不明となった操作要求は自動再送しない。個別エラーの分類、再試行指示の入口、再試行間隔、タイムアウト値は後続設計で定める。
+
+### 7.5 OBS 配信・録画状態
+
+配信と録画それぞれについて ACTIVE（動作中）、INACTIVE（停止中）、UNKNOWN（状態不明）を独立して保持する。
+
+- 初期状態および通信断・終了時には状態を UNKNOWN とする。
+- 接続・認証が完了した時点で状態取得を開始し、再接続後も再取得する。
+- 状態取得に失敗した場合、取得できなかった状態を UNKNOWN とし、INACTIVE と扱わない。
+- 状態取得の失敗だけを理由として、常に通信切断を行うわけではない。通信断と状態取得失敗を区別する。
+- 通信断・終了によって OBS 自体の配信・録画の開始・停止を指示しない。
+- 状態取得と操作結果の反映方法・整合性制御は後続の状態取得設計で定義する。
+
+## 8. 後続設計（未確定）
+
+1. 接続先設定・認証情報管理。
+2. 再接続・タイムアウト制御。
+3. OBS WebSocket API と既存操作の対応付け。
+4. エラー処理・状態取得。
+5. Panel Server のアクセス制御。
+6. 終了処理。
 
 後続設計とテストケースを確定してから実装する。
 
