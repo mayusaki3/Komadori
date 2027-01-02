@@ -4,7 +4,7 @@
 
 ## 1. 目的・適用範囲
 
-[OBS 実連携 第1工程 要件定義](06_obs_connection_requirements.md) に基づく設計。本書の確定範囲はコンポーネント構成、責務分離、接続状態のステートマシン、異常種別による再接続方針、接続先設定・認証情報管理方式および再接続・タイムアウト制御である。実装済みを意味しない。参照基準は [82d9b47b0b6077e8a3a1f48dd5fc8f401cc2cd60](https://github.com/mayusaki3/Komadori/commit/82d9b47b0b6077e8a3a1f48dd5fc8f401cc2cd60) とする。
+[OBS 実連携 第1工程 要件定義](06_obs_connection_requirements.md) に基づく設計。本書の確定範囲はコンポーネント構成、責務分離、接続状態のステートマシン、異常種別による再接続方針、接続先設定・認証情報管理方式、再接続・タイムアウト制御および OBS WebSocket API との対応付けである。実装済みを意味しない。参照基準は [82d9b47b0b6077e8a3a1f48dd5fc8f401cc2cd60](https://github.com/mayusaki3/Komadori/commit/82d9b47b0b6077e8a3a1f48dd5fc8f401cc2cd60) とする。
 
 ## 2. コンポーネント構成（確定）
 
@@ -274,13 +274,57 @@ OBS-REQ-005、012、013、014、015 および OBS-ST-003〜010 に対応する�
 - 再接続は通信の復旧に限定し、未接続中の操作、失敗した操作、結果不明となった操作を自動再実行しない。
 - タイマー・通信処理はテスト時に差し替え可能とし、実時間の待機や実 OBS を必要とせず状態遷移および時間境界を検証できる構成とする。
 
-## 10. 後続設計（未確定）
+## 10. OBS WebSocket API と既存操作の対応付け（確定）
 
-1. OBS WebSocket API と既存操作の対応付け。
-2. エラー処理・状態取得。
-3. Panel Server のアクセス制御。
-4. 終了処理。
-5. 設定スキーマ・公開インターフェースの具体化および統合設計レビュー。
+OBS-REQ-006〜013、017 に対応する。
+
+### 10.1 プロトコル対応方針
+
+OBS WebSocket v5.0.0 から利用できる要求とパラメーターを原則として使用する。OBS Controller が既存アクションを OBS WebSocket の要求へ変換し、Connection Manager が接続確認、送信、応答管理を担当する。既存の panel.json と ObsController の操作名・別名を維持する。
+
+| 操作 ID | Komadori アクション／I/F | OBS WebSocket 要求 | 主要要求パラメーター |
+|---|---|---|---|
+| OBS-OP-001 | obs.setScene | SetCurrentProgramScene | sceneName = scene |
+| OBS-OP-002 | obs.toggleStream / obs.toggleStreaming | ToggleStream | なし |
+| OBS-OP-003 | obs.toggleRecord / obs.toggleRecording | ToggleRecord | なし |
+| OBS-OP-004 | obs.toggleMute | ToggleInputMute | inputName = source |
+| OBS-OP-005 | obs.setSourceVisibility | GetSceneItemList → SetSceneItemEnabled | sceneName = scene、sceneItemId、sceneItemEnabled = visible |
+| OBS-OP-006 | ObsController.getStatus() | GetStreamStatus および GetRecordStatus | なし。各応答の outputActive を使用する。 |
+
+名前空間なしの既存別名についても従来どおり扱う。シーン名および入力名による指定を維持し、後発の UUID パラメーターを必須としない。トグル操作の応答に状態フィールドが存在することだけに依存せず、配信・録画状態は取得 API で確認する。特に v5.0.0 の ToggleRecord には outputActive 応答フィールドの規定がない。
+
+### 10.2 ソース表示・非表示の対象解決
+
+対象を一意に特定できる場合のみ操作する B 案を採用する。既存 I/F の scene、source、visible を使用する。
+
+1. GetSceneItemList に sceneName = scene を指定し、対象シーン直下の sceneItems を取得する。
+2. sourceName が source と一致する項目を抽出する。
+3. 一致件数が 1 件の場合のみ、当該項目の sceneItemId を使用して SetSceneItemEnabled を送信する。
+4. 一致件数が 0 件または複数件の場合、変更要求を送信せずエラーを通知する。対象取得に失敗した場合も変更要求を送信しない。
+
+| 一致件数 | 結果 |
+|---|---|
+| 0 | 対象なし。操作を拒否する。 |
+| 1 | 対象の sceneItemId で表示状態を設定する。 |
+| 2 以上 | 対象不明確。操作を拒否する。 |
+
+最初の一致項目を暗黙的に選択する GetSceneItemId の既定検索や、一致項目すべてへの操作は採用しない。検索は指定シーン直下に限定し、グループ内・入れ子のシーン内部への再帰探索は第1工程の対象外とする。
+
+対象解決から変更要求までの間に接続が切り替わった場合は、以前の接続で取得した sceneItemId を新しい接続へ送信しない。操作要求の自動再送を行わない。OBS 側で同時にシーン構成を変更した場合、一覧取得と変更は原子的な一処理ではないため、一意性は一覧取得時点の判断である。詳細なエラーコード等は後続設計で規定する。
+
+### 10.3 参照元
+
+- [OBS WebSocket 公式プロトコル v5.0.0](https://github.com/obsproject/obs-websocket/blob/5.0.0/docs/generated/protocol.md)
+- [比較参照版 920bef75](https://github.com/obsproject/obs-websocket/blob/920bef75e5f280ab8072e1b410ab75e7f4fd743d/docs/generated/protocol.md)
+- [GetSceneItemList の実装 v5.0.0（sceneItemId・sourceName の確認）](https://github.com/obsproject/obs-websocket/blob/5.0.0/src/utils/Obs_ArrayHelper.cpp)
+- [Komadori Control Core（参照コミット eb2c7ca）](https://github.com/mayusaki3/Komadori/blob/eb2c7ca6926341d2dac3c45b1fa0c17e66c2bffa/OBS/panel_system/src/control-core.ts)
+
+## 11. 後続設計（未確定）
+
+1. エラー処理・状態取得。
+2. Panel Server のアクセス制御。
+3. 終了処理。
+4. 設定スキーマ・公開インターフェースの具体化および統合設計レビュー。
 
 後続設計とテストケースを確定してから実装する。
 
